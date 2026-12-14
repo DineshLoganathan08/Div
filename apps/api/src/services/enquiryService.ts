@@ -206,10 +206,148 @@ export async function createEnquiryInTransaction(
 
 const enquiryLeadSelect = {
   leadNumber: true,
+  customFields: true,
+  campaign: true,
+  firstCampaign: true,
+  lastCampaign: true,
   firstName: true,
   lastName: true,
   owner: { select: { firstName: true, lastName: true } },
 } as const;
+
+// sf_* fields shown in the Enquiry page section "Imported Salesforce Enquiry Fields".
+// Values are derived when the enquiry is read; nothing extra is stored.
+type LooseRecord = Record<string, unknown>;
+
+function sfPresent(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim() !== '';
+  return true;
+}
+
+function sfIso(value: unknown): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function sfFirst(...values: unknown[]): unknown {
+  return values.find((value) => sfPresent(value)) ?? null;
+}
+
+const SF_LEAD_TYPE_LABELS: Record<string, string> = {
+  ORIGINAL: 'Fresh',
+  RE_OPENED: 'Re-Opened',
+  RE_ENGAGED: 'Re-Engaged',
+  ADDITIONAL: 'Additional',
+  OUTSIDE_REENGAGEMENT_WINDOW: 'Outside Re-Engagement Window',
+};
+
+function sfLeadTypeLabel(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return SF_LEAD_TYPE_LABELS[value.trim().toUpperCase()] ?? value;
+}
+
+function sfPersonName(person: unknown): string | null {
+  if (!person || typeof person !== 'object') return null;
+  const p = person as LooseRecord;
+  const name = [p.firstName, p.lastName].filter((part) => sfPresent(part)).join(' ').trim();
+  return name || null;
+}
+
+function withSalesforceEnquiryFields<T extends object>(presented: T): T & LooseRecord {
+  const e = presented as unknown as LooseRecord;
+  const lead = (e.lead && typeof e.lead === 'object' ? e.lead : {}) as LooseRecord;
+  const leadCustom = (lead.customFields && typeof lead.customFields === 'object' && !Array.isArray(lead.customFields)
+    ? lead.customFields
+    : {}) as LooseRecord;
+  const attributes = (e.attributes && typeof e.attributes === 'object' && !Array.isArray(e.attributes)
+    ? e.attributes
+    : {}) as LooseRecord;
+  const project = (e.project && typeof e.project === 'object' ? e.project : {}) as LooseRecord;
+  const projectName = sfPresent(project.name) ? project.name : null;
+  const ownerName = sfPersonName(e.owner);
+  const leadCampaign = sfFirst(
+    lead.lastCampaign, lead.campaign, lead.firstCampaign,
+    leadCustom.sf_Last_Campaign__c, leadCustom.sf_Campaign__c, leadCustom.sf_First_Campaign__c,
+  );
+
+  // Values the CRM keeps in its own columns (Salesforce API name -> value).
+  const fromEnquiry: LooseRecord = {
+    Name: e.enquiryNumber,
+    Lead__c: e.leadName || e.leadNumber,
+    Lead_ID__c: e.leadNumber,
+    Lead_Name__c: e.leadName,
+    Lead_Owner__c: e.leadOwnerName,
+    Lead_Type__c: sfLeadTypeLabel(e.leadType),
+    OwnerId: ownerName,
+    Source__c: e.source,
+    ES_Main_Source__c: e.source,
+    Sub_Source__c: e.subSource,
+    ES_Lead_Sub_Source__c: e.subSource,
+    Medium__c: e.medium,
+    ES_Medium__c: e.medium,
+    Campaign_std__c: sfFirst(e.campaignId, e.campaign, leadCampaign),
+    Campaign__c: sfFirst(e.campaign, leadCampaign),
+    First_Campaign__c: sfFirst(lead.firstCampaign, leadCustom.sf_First_Campaign__c),
+    Last_Campaign__c: sfFirst(lead.lastCampaign, leadCustom.sf_Last_Campaign__c),
+    Sub_Campaign__c: sfFirst(e.subCampaignId, e.subCampaign),
+    Sub_Campaign_Name__c: e.subCampaign,
+    Channel_Partner__c: e.channelPartner,
+    Channel_Partner1__c: e.channelPartner,
+    Channel_Partner_Name__c: e.channelPartner,
+    Description__c: e.description,
+    Phone__c: e.phone,
+    Primary_Phone__c: e.phone,
+    Phone_with_Country_Code__c: e.phoneWithCountryCode,
+    Country_Code__c: e.countryCode,
+    Secondary_Phone__c: e.secondaryPhone,
+    Secondary_Contry_Code__c: e.secondaryCountryCode,
+    Secondary_Country_Code__c: e.secondaryCountryCode,
+    Secondary_Phone_with_Country_Code__c: [e.secondaryCountryCode, e.secondaryPhone].filter(sfPresent).join(' ') || null,
+    Tertiary_Phone__c: e.tertiaryPhone,
+    Tertiary_Country_Code__c: e.tertiaryCountryCode,
+    Tertiary_Phone_with_Country_Code__c: [e.tertiaryCountryCode, e.tertiaryPhone].filter(sfPresent).join(' ') || null,
+    Email__c: e.email,
+    Secondary_Email__c: e.secondaryEmail,
+    Tertiary_Email__c: e.tertiaryEmail,
+    Interested_Project__c: projectName,
+    Created_Date__c: e.createdDateDisplay,
+    Submission_Date__c: sfIso(e.enquiryDate),
+    Back_Date_Created_Date__c: sfIso(e.enquiryDate) || sfIso(e.createdAt),
+  };
+
+  const names = new Set<string>(Object.keys(fromEnquiry));
+  for (const key of Object.keys(attributes)) names.add(key.replace(/^sf_/, ''));
+  for (const key of Object.keys(leadCustom)) {
+    if (key.startsWith('sf_')) names.add(key.slice(3));
+  }
+  names.add('Allocated_Project__c');
+
+  const values: LooseRecord = {};
+  for (const apiName of names) {
+    const candidates = [
+      fromEnquiry[apiName],
+      attributes[apiName],
+      attributes[`sf_${apiName}`],
+      leadCustom[`sf_${apiName}`],
+      leadCustom[apiName],
+      apiName === 'Allocated_Project__c' ? projectName : undefined,
+    ];
+    const value = candidates.find(sfPresent);
+    if (value !== undefined) values[`sf_${apiName}`] = value instanceof Date ? value.toISOString() : value;
+  }
+
+  const existingCustom = (e.customFields && typeof e.customFields === 'object' && !Array.isArray(e.customFields)
+    ? e.customFields
+    : {}) as LooseRecord;
+  return {
+    ...values,
+    ...presented,
+    leadTypeLabel: sfLeadTypeLabel(e.leadType),
+    customFields: { ...values, ...existingCustom },
+  } as T & LooseRecord;
+}
 
 export function presentEnquiry<T extends {
   countryCode?: string | null;
@@ -221,7 +359,7 @@ export function presentEnquiry<T extends {
   const leadName = [lead?.firstName, lead?.lastName].filter(Boolean).join(' ').trim();
   const leadOwnerName = [lead?.owner?.firstName, lead?.owner?.lastName].filter(Boolean).join(' ').trim();
   const created = enquiry.createdAt ? new Date(enquiry.createdAt) : null;
-  return {
+  const presented = {
     ...enquiry,
     leadNumber: lead?.leadNumber || null,
     leadName: leadName || null,
@@ -231,6 +369,7 @@ export function presentEnquiry<T extends {
       ? formatCRMDateTime(created, timeZone)
       : null,
   };
+  return withSalesforceEnquiryFields(presented);
 }
 
 export async function getLeadEnquiries(
@@ -276,6 +415,10 @@ export async function getEnquiryById(tenantId: string | undefined, enquiryId: st
           company: true,
           ownerId: true,
           creatorId: true,
+          customFields: true,
+          campaign: true,
+          firstCampaign: true,
+          lastCampaign: true,
           owner: { select: { firstName: true, lastName: true } },
         },
       },

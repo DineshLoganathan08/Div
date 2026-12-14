@@ -215,7 +215,7 @@ async function claimBatch(): Promise<ClaimedBatch | null> {
         SELECT "id", "threads", "status"
         FROM "LeadImportJob"
         WHERE "id" = ${candidate.id} AND "status" IN ('QUEUED', 'RUNNING', 'CANCELLING')
-        FOR UPDATE SKIP LOCKED
+        FOR NO KEY UPDATE SKIP LOCKED
       `;
       const job = lockedJobs[0];
       if (!job) continue;
@@ -242,7 +242,7 @@ async function claimBatch(): Promise<ClaimedBatch | null> {
             AND "status" = 'QUEUED'
             AND "nextAttemptAt" <= NOW()
           ORDER BY "batchNumber"
-          FOR UPDATE SKIP LOCKED
+          FOR NO KEY UPDATE SKIP LOCKED
           LIMIT 1
         )
         RETURNING "id", "jobId", "batchNumber", "attempts", "payload"
@@ -269,7 +269,7 @@ async function appendResultsAndUpdateJob(input: {
   failedCount: number;
 }) {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT "id" FROM "LeadImportJob" WHERE "id" = ${input.batch.jobId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT "id" FROM "LeadImportJob" WHERE "id" = ${input.batch.jobId} FOR NO KEY UPDATE`;
     const job = await tx.leadImportJob.findUnique({
       where: { id: input.batch.jobId },
       select: {

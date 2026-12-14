@@ -2853,7 +2853,7 @@ export default function LeadDetailPage() {
                       <div key={entry.id} className="p-3 rounded-md bg-muted/50 space-y-2">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex items-center gap-2">
-                            <Badge variant="outline">{entry.action}</Badge>
+                            <Badge variant="outline">{entry.action === "SF_TRIGGER_RULE" ? "Rule" : entry.action}</Badge>
                             <span className="text-sm font-medium">Performed By: {performedBy}</span>
                           </div>
                           {entry.impersonatedById && (

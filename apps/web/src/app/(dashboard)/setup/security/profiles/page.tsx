@@ -526,8 +526,25 @@ function ProfileEditor({ readOnly, tab, security, modules, systemPermissions, up
   }, [security.objects, selectedObjectId]);
   const selectedObject = security.objects.find((object) => object.id === selectedObjectId) || security.objects[0];
   const visibleObjects = security.objects.filter((object) => `${object.label} ${object.name}`.toLowerCase().includes(objectSearch.toLowerCase()));
+  const objectPermissionFor = (objectId: string): ObjectPermission => security.objectPermissions.find((item) => item.objectId === objectId) || { objectId, canCreate: false, canRead: false, canUpdate: false, canDelete: false, viewAll: false, modifyAll: false };
   const visiblePermissions = systemPermissions.filter((permission) => `${permission.label} ${permission.name} ${permission.description || ""}`.toLowerCase().includes(permissionSearch.toLowerCase()));
   const visibleFields = (selectedObject?.fields || []).filter((field: any) => `${field.label} ${field.name}`.toLowerCase().includes(fieldSearch.toLowerCase()));
+  const fieldPermissionById = new Map(security.fieldPermissions.map((item) => [item.fieldId, item]));
+  const visibleReadCount = visibleFields.filter((field: any) => fieldPermissionById.get(field.id)?.canRead).length;
+  const visibleEditCount = visibleFields.filter((field: any) => fieldPermissionById.get(field.id)?.canEdit).length;
+  // Salesforce rule: edit access includes read access; no read access means no edit access.
+  const applyFieldAccess = (fieldIds: string[], key: "canRead" | "canEdit", value: boolean) => setSecurity((current) => {
+    if (!current) return current;
+    const ids = new Set(fieldIds);
+    const existing = new Map(current.fieldPermissions.map((item) => [item.fieldId, item]));
+    const changed = fieldIds.map((fieldId) => {
+      const next: FieldPermission = { ...(existing.get(fieldId) || { fieldId, canRead: false, canEdit: false }), [key]: value };
+      if (key === "canEdit" && value) next.canRead = true;
+      if (key === "canRead" && !value) next.canEdit = false;
+      return next;
+    });
+    return { ...current, fieldPermissions: [...current.fieldPermissions.filter((item) => !ids.has(item.fieldId)), ...changed] };
+  });
 
   const tableClass = "min-w-full border-collapse text-left text-sm";
   const headerClass = "border-b border-[#c6c6c6] bg-[#f3f3f3] px-3 py-2 font-semibold text-[#444]";
@@ -535,11 +552,11 @@ function ProfileEditor({ readOnly, tab, security, modules, systemPermissions, up
   if (tab === "objects") return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{visibleObjects.length} {visibleObjects.length === 1 ? "object" : "objects"}</p><ProfileSearchBox value={objectSearch} onChange={setObjectSearch} label="Search object permissions" placeholder="Search this list..." /></div>
     <div className="overflow-x-auto rounded-md border border-[#c9c9c9]"><table className={tableClass}>
-      <thead><tr>{["Object", "API Name", "Read", "Create", "Edit", "Delete", "View All Records", "Modify All Records"].map((heading) => <th key={heading} className={headerClass}>{heading}</th>)}</tr></thead>
+      <thead><tr><th className={headerClass}>Object</th><th className={headerClass}>API Name</th>{OBJECT_ACCESS_COLUMNS.map(([label, key]) => <th key={key} className={`${headerClass} text-center`}><FieldAccessHeaderCheckbox label={label} checkedCount={visibleObjects.filter((object) => Boolean(objectPermissionFor(object.id)[key])).length} total={visibleObjects.length} disabled={readOnly} onChange={(checked) => visibleObjects.forEach((object) => updateObject(object.id, objectAccessPatch(key, checked)))} /></th>)}</tr></thead>
       <tbody>{visibleObjects.map((object) => {
         const permission = security.objectPermissions.find((item) => item.objectId === object.id) || { objectId: object.id, canCreate: false, canRead: false, canUpdate: false, canDelete: false, viewAll: false, modifyAll: false };
         const actions: Array<[string, keyof ObjectPermission]> = [["Read", "canRead"], ["Create", "canCreate"], ["Edit", "canUpdate"], ["Delete", "canDelete"], ["View All Records", "viewAll"], ["Modify All Records", "modifyAll"]];
-        return <tr key={object.id} className="hover:bg-[#f8f8f8]"><td className={`${cellClass} font-medium`}>{object.label}</td><td className={`${cellClass} text-muted-foreground`}>{object.name}</td>{actions.map(([label, key]) => <td key={key} className={`${cellClass} text-center`}><input type="checkbox" aria-label={`${label} permission for ${object.label}`} checked={permission[key]} disabled={readOnly} onChange={(event) => updateObject(object.id, { [key]: event.target.checked })} /></td>)}</tr>;
+        return <tr key={object.id} className="hover:bg-[#f8f8f8]"><td className={`${cellClass} font-medium`}>{object.label}</td><td className={`${cellClass} text-muted-foreground`}>{object.name}</td>{actions.map(([label, key]) => <td key={key} className={`${cellClass} text-center`}><input type="checkbox" aria-label={`${label} permission for ${object.label}`} checked={permission[key]} disabled={readOnly} onChange={(event) => updateObject(object.id, objectAccessPatch(key, event.target.checked))} /></td>)}</tr>;
       })}</tbody>
     </table>{visibleObjects.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No objects match your search.</p>}</div>
   </div>;
@@ -554,16 +571,10 @@ function ProfileEditor({ readOnly, tab, security, modules, systemPermissions, up
       <ProfileSearchBox value={fieldSearch} onChange={setFieldSearch} label="Search field permissions" placeholder="Search this list..." />
     </div>
     <div className="overflow-x-auto rounded-md border border-[#c9c9c9]"><table className={tableClass}>
-      <thead><tr><th className={headerClass}>Field Name</th><th className={headerClass}>Read Access</th><th className={headerClass}>Edit Access</th></tr></thead>
+      <thead><tr><th className={headerClass}>Field Name</th><th className={headerClass}>Field API Name</th><th className={`${headerClass} text-center`}><FieldAccessHeaderCheckbox label="Read Access" checkedCount={visibleReadCount} total={visibleFields.length} disabled={readOnly} onChange={(checked) => applyFieldAccess(visibleFields.map((field: any) => field.id), "canRead", checked)} /></th><th className={`${headerClass} text-center`}><FieldAccessHeaderCheckbox label="Edit Access" checkedCount={visibleEditCount} total={visibleFields.length} disabled={readOnly} onChange={(checked) => applyFieldAccess(visibleFields.map((field: any) => field.id), "canEdit", checked)} /></th></tr></thead>
       <tbody>{visibleFields.map((field: any) => {
-        const permission = security.fieldPermissions.find((item) => item.fieldId === field.id);
-        const updateField = (patch: Partial<FieldPermission>) => setSecurity((current) => {
-          if (!current) return current;
-          const previous = current.fieldPermissions.find((item) => item.fieldId === field.id) || { fieldId: field.id, canRead: false, canEdit: false };
-          const next = { ...previous, ...patch };
-          return { ...current, fieldPermissions: [...current.fieldPermissions.filter((item) => item.fieldId !== field.id), next] };
-        });
-        return <tr key={field.id} className="hover:bg-[#f8f8f8]"><td className={`${cellClass} font-medium`}>{field.label}</td><td className={`${cellClass} text-center`}><input type="checkbox" aria-label={`Read access for ${field.label}`} checked={permission?.canRead || false} disabled={readOnly} onChange={(event) => updateField({ canRead: event.target.checked })} /></td><td className={`${cellClass} text-center`}><input type="checkbox" aria-label={`Edit access for ${field.label}`} checked={permission?.canEdit || false} disabled={readOnly} onChange={(event) => updateField({ canEdit: event.target.checked })} /></td></tr>;
+        const permission = fieldPermissionById.get(field.id);
+        return <tr key={field.id} className="hover:bg-[#f8f8f8]"><td className={`${cellClass} font-medium`}>{field.label}</td><td className={`${cellClass} text-muted-foreground`}>{field.name}</td><td className={`${cellClass} text-center`}><input type="checkbox" aria-label={`Read access for ${field.label}`} checked={permission?.canRead || false} disabled={readOnly} onChange={(event) => applyFieldAccess([field.id], "canRead", event.target.checked)} /></td><td className={`${cellClass} text-center`}><input type="checkbox" aria-label={`Edit access for ${field.label}`} checked={permission?.canEdit || false} disabled={readOnly} onChange={(event) => applyFieldAccess([field.id], "canEdit", event.target.checked)} /></td></tr>;
       })}</tbody>
     </table>{visibleFields.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No fields match your search.</p>}</div>
   </div>;
@@ -609,6 +620,39 @@ function ProfileEditor({ readOnly, tab, security, modules, systemPermissions, up
       })} />{required && <span className="ml-2 text-xs text-muted-foreground">Required</span>}</td></tr>;
     })}</tbody>
   </table></div>;
+}
+
+type ObjectAccessKey = Exclude<keyof ObjectPermission, "objectId">;
+const OBJECT_ACCESS_COLUMNS: Array<[string, ObjectAccessKey]> = [["Read", "canRead"], ["Create", "canCreate"], ["Edit", "canUpdate"], ["Delete", "canDelete"], ["View All Records", "viewAll"], ["Modify All Records", "modifyAll"]];
+const OBJECT_ACCESS_REQUIRES: Record<ObjectAccessKey, ObjectAccessKey[]> = {
+  canRead: [],
+  canCreate: ["canRead"],
+  canUpdate: ["canRead"],
+  canDelete: ["canRead", "canUpdate"],
+  viewAll: ["canRead"],
+  modifyAll: ["canRead", "canUpdate", "canDelete", "viewAll"],
+};
+
+// Salesforce rules: ticking a permission also ticks what it needs; unticking one clears what needs it.
+function objectAccessPatch(key: keyof ObjectPermission, value: boolean): Partial<ObjectPermission> {
+  if (key === "objectId") return {};
+  const patch: Partial<ObjectPermission> = { [key]: value };
+  if (value) {
+    for (const required of OBJECT_ACCESS_REQUIRES[key]) patch[required] = true;
+  } else {
+    for (const [other, requires] of Object.entries(OBJECT_ACCESS_REQUIRES) as Array<[ObjectAccessKey, ObjectAccessKey[]]>) {
+      if (requires.includes(key)) patch[other] = false;
+    }
+  }
+  return patch;
+}
+
+function FieldAccessHeaderCheckbox({ label, checkedCount, total, disabled, onChange }: { label: string; checkedCount: number; total: number; disabled: boolean; onChange: (checked: boolean) => void }) {
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = checkedCount > 0 && checkedCount < total;
+  }, [checkedCount, total]);
+  return <label className="inline-flex cursor-pointer items-center justify-center gap-2"><input ref={ref} type="checkbox" aria-label={`${label} for all listed rows`} checked={total > 0 && checkedCount === total} disabled={disabled || total === 0} onChange={(event) => onChange(event.target.checked)} />{label}</label>;
 }
 
 function ProfileSearchBox({ value, onChange, label, placeholder }: { value: string; onChange: (value: string) => void; label: string; placeholder: string }) {

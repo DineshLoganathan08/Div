@@ -113,7 +113,7 @@ router.post('/:recordId', async (req: AuthRequest, res: Response) => {
 
     const result = await prisma.$transaction(async (tx) => {
       if (record.type === 'Lead') {
-        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${record.id} AND "tenantId" = ${record.tenantId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${record.id} AND "tenantId" = ${record.tenantId} FOR NO KEY UPDATE`;
         const current = await tx.lead.findFirst({
           where: { id: record.id, tenantId: record.tenantId },
           select: { notes: true },
@@ -135,7 +135,7 @@ router.post('/:recordId', async (req: AuthRequest, res: Response) => {
         return updated;
       }
 
-      await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${record.id} AND "tenantId" = ${record.tenantId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${record.id} AND "tenantId" = ${record.tenantId} FOR NO KEY UPDATE`;
       const current = await tx.lead.findFirst({
         where: { id: record.id, tenantId: record.tenantId },
         select: { notes: true },

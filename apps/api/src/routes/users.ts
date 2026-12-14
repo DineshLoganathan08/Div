@@ -435,7 +435,7 @@ export async function createUserRecord(tenantId: string, actorId: string, input:
     const passwordHash = await bcrypt.hash(password, 12);
 
     const creation = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "Tenant" WHERE "id" = ${tenantId} FOR NO KEY UPDATE`;
       const capacityCheck = await checkCapacityLimits(tenantId, data.profileId, undefined, tx);
       if (!capacityCheck.allowed) return { error: capacityCheck.error || 'User capacity limit reached.' };
       const user = await tx.user.create({

@@ -61,7 +61,7 @@ export async function moveLeadToBookedBucket(
     create: { tenantId: lead.tenantId, isActive: false },
     update: {},
   });
-  await tx.$queryRaw`SELECT "tenantId" FROM "booked_bucket_settings" WHERE "tenantId" = ${lead.tenantId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "tenantId" FROM "booked_bucket_settings" WHERE "tenantId" = ${lead.tenantId} FOR NO KEY UPDATE`;
 
   const bookedLead = await tx.lead.findFirst({
     where: { id: leadId, tenantId: lead.tenantId, status: 'BOOKED' },

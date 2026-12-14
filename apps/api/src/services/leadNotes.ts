@@ -42,7 +42,7 @@ export async function appendLeadProcessNote(
   if (!lead) throw new Error('Lead not found while saving process note');
   if (!author) throw new Error('User not found while saving process note');
 
-  await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${input.leadId} AND "tenantId" = ${input.tenantId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${input.leadId} AND "tenantId" = ${input.tenantId} FOR NO KEY UPDATE`;
   const currentLead = await tx.lead.findFirst({
     where: { id: input.leadId, tenantId: input.tenantId },
     select: { notes: true },

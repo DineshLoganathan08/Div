@@ -67,3 +67,12 @@ cookies.txt
 sf-analysis/force-app/
 sf-analysis/.sf/
 sf-analysis/.sfdx/
+
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+*.bak
+*.bak-*
+*.log

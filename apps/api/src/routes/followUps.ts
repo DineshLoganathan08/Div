@@ -24,6 +24,24 @@ import { Prisma } from '@prisma/client';
 
 const router = Router();
 
+// The Follow-up page layout reads these as top-level fields; the API loads them as nested records.
+function withFollowUpDisplayFields<T extends object>(item: T): T & Record<string, unknown> {
+  const f = item as any;
+  const text = (...values: unknown[]) =>
+    values.find((value) => typeof value === 'string' && value.trim() !== '') as string | undefined ?? null;
+  const personName = (person: any) =>
+    person ? [person.firstName, person.lastName].filter(Boolean).join(' ').trim() || null : null;
+  return {
+    ...item,
+    leadNumber: text(f.leadNumber, f.lead?.leadNumber),
+    leadName: text(f.leadName, personName(f.lead)),
+    enquiryNumber: text(f.enquiryNumber, f.enquiry?.enquiryNumber),
+    bookingNumber: text(f.bookingNumber, f.booking?.bookingNumber),
+    ownerName: text(f.ownerName, personName(f.owner)),
+    assignedToName: text(f.assignedToName, personName(f.assignedTo)),
+  };
+}
+
 router.use(authenticate);
 
 async function userIsInReportingScope(req: AuthRequest, targetUserId: string): Promise<boolean> {
@@ -92,7 +110,7 @@ router.get('/', authorize('FollowUp', 'read'), async (req: AuthRequest, res: Res
           assignedTo: { select: { id: true, firstName: true, lastName: true } },
           enquiry: { select: { id: true, enquiryNumber: true } },
           booking: { select: { id: true, bookingNumber: true } },
-          lead: { select: { id: true, firstName: true, lastName: true, phone: true, mobile: true, source: true, status: true, createdAt: true } },
+          lead: { select: { id: true, leadNumber: true, firstName: true, lastName: true, phone: true, mobile: true, source: true, status: true, createdAt: true } },
         },
         skip,
         take: Number(limit),
@@ -103,7 +121,7 @@ router.get('/', authorize('FollowUp', 'read'), async (req: AuthRequest, res: Res
 
     res.json({
       success: true,
-      data: (await redactFollowUpCustomFields(req, followUps)).map((followUp) => presentFollowUp(followUp)),
+      data: (await redactFollowUpCustomFields(req, followUps)).map((followUp) => withFollowUpDisplayFields(presentFollowUp(followUp))),
       pagination: {
         page: Number(page),
         limit: Number(limit),
@@ -138,7 +156,7 @@ router.get('/my', authorize('FollowUp', 'read'), async (req: AuthRequest, res: R
       prisma.followUp.findMany({
         where,
         include: {
-          lead: { select: { id: true, firstName: true, lastName: true, phone: true } },
+          lead: { select: { id: true, leadNumber: true, firstName: true, lastName: true, phone: true } },
         },
         skip,
         take: Number(limit),
@@ -149,7 +167,7 @@ router.get('/my', authorize('FollowUp', 'read'), async (req: AuthRequest, res: R
 
     res.json({
       success: true,
-      data: (await redactFollowUpCustomFields(req, followUps)).map((followUp) => presentFollowUp(followUp)),
+      data: (await redactFollowUpCustomFields(req, followUps)).map((followUp) => withFollowUpDisplayFields(presentFollowUp(followUp))),
       pagination: {
         page: Number(page),
         limit: Number(limit),
@@ -219,7 +237,7 @@ router.get('/:id', authorize('FollowUp', 'read'), async (req: AuthRequest, res: 
     const [visibleFollowUp] = await redactFollowUpCustomFields(req, [followUp]);
     res.json({
       success: true,
-      data: presentFollowUp(
+      data: withFollowUpDisplayFields(presentFollowUp(
         { ...visibleFollowUp, history: history.map((entry) => ({
           ...entry,
           oldValues: omitFollowUpAuditCustomFields(entry.oldValues),
@@ -231,7 +249,7 @@ router.get('/:id', authorize('FollowUp', 'read'), async (req: AuthRequest, res: 
             ? earlier.map((item) => `${item.followUpNumber} ${item.dueDate.toISOString()} ${item.status}`).join('; ')
             : null,
         },
-      ),
+      )),
     });
   } catch (error) {
     console.error('Get follow-up error:', error);
@@ -283,7 +301,7 @@ export async function createFollowUpRecord(req: AuthRequest, input: unknown) {
     const followUp = await prisma.$transaction(async (tx) => {
       // Lock the lead first, in the same order as the other lead writes, to avoid deadlocks.
       if (links.leadId) {
-        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${links.leadId} AND "tenantId" = ${req.tenantId!} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${links.leadId} AND "tenantId" = ${req.tenantId!} FOR NO KEY UPDATE`;
       }
       if (links.leadId && status === 'SCHEDULED') {
         await ensureNoDuplicateScheduledFollowUp(tx, {
@@ -630,7 +648,7 @@ router.put('/:id/complete', authorize('FollowUp', 'edit'), async (req: AuthReque
     const updatedFollowUp = await runTxWithDeadlockRetry(() => prisma.$transaction(async (tx) => {
       // Lock the lead first, in the same order as the other lead writes, to avoid deadlocks.
       if (followUp.leadId) {
-        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${followUp.leadId} AND "tenantId" = ${req.tenantId!} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${followUp.leadId} AND "tenantId" = ${req.tenantId!} FOR NO KEY UPDATE`;
       }
       // Salesforce FollowUpTrigger before update (status -> Completed): reset Is_System_Cancelled__c, fill Owner's TL / Manager
       const statusRuleData = await followUpStatusChangeData(tx, {

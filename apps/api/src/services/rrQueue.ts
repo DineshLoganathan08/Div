@@ -1022,7 +1022,7 @@ export async function assignLeadToProjectRoundRobinInTransaction(
   await tx.$queryRaw(Prisma.sql`
     SELECT "id" FROM "Lead"
     WHERE "id" = ${params.leadId} AND "tenantId" = ${params.tenantId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `);
   const lead = await tx.lead.findFirst({
     where: { id: params.leadId, tenantId: params.tenantId },
@@ -1124,7 +1124,7 @@ export async function assignCompletedSiteVisitToSalesInTransaction(
   await tx.$queryRaw(Prisma.sql`
     SELECT "id" FROM "SiteVisit"
     WHERE "id" = ${siteVisitId} AND "tenantId" = ${tenantId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `);
   const visit = await tx.siteVisit.findFirst({
     where: { id: siteVisitId, tenantId },
@@ -1182,7 +1182,7 @@ export async function assignCompletedSiteVisitToSalesInTransaction(
   await tx.$queryRaw(Prisma.sql`
     SELECT "id" FROM "Lead"
     WHERE "id" = ${visit.leadId} AND "tenantId" = ${tenantId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `);
   const previousSalesHandoff = await tx.siteVisit.findFirst({
     where: {
@@ -1333,7 +1333,7 @@ export async function assignSiteVisitToSVCInTransaction(
   await tx.$queryRaw(Prisma.sql`
     SELECT "id" FROM "SiteVisit"
     WHERE "id" = ${params.siteVisitId} AND "tenantId" = ${params.tenantId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `);
   const visit = await tx.siteVisit.findFirst({
     where: { id: params.siteVisitId, tenantId: params.tenantId },

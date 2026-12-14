@@ -1616,7 +1616,7 @@ export async function updateLeadRecord(req: AuthRequest, id: string, input: Reco
         await tx.$queryRaw(Prisma.sql`
           SELECT "id" FROM "Lead"
           WHERE "id" = ${existingLead.id} AND "tenantId" = ${existingLead.tenantId}
-          FOR UPDATE
+          FOR NO KEY UPDATE
         `);
         const currentLead = await tx.lead.findFirst({
           where: { id: existingLead.id, tenantId: existingLead.tenantId },

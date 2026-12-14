@@ -495,7 +495,7 @@ router.post('/import/lead-jobs/:id/cancel', requirePermission('DATA_IMPORT'), as
       const jobs = await tx.$queryRaw<Array<{ id: string; status: string }>>`
         SELECT "id", "status" FROM "LeadImportJob"
         WHERE "id" = ${req.params.id} AND "tenantId" = ${req.tenantId!}
-        FOR UPDATE
+        FOR NO KEY UPDATE
       `;
       const job = jobs[0];
       if (!job) return null;

@@ -561,6 +561,7 @@ export function historyTitle(entry: HistoryEntry): string {
     UPDATE: "Record Updated",
     STATUS_CHANGE: "Status Updated",
     DELETE: "Record Deleted",
+    SF_TRIGGER_RULE: "Rule",
   };
   return knownTitles[entry.action] || timelineTitle(entry.action.replace(/_/g, " "));
 }

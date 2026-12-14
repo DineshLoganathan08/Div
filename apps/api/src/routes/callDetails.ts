@@ -180,7 +180,7 @@ export async function createCallDetailRecord(req: AuthRequest, input: unknown) {
     const call = await runTxWithDeadlockRetry(() => prisma.$transaction(async (tx) => {
       // Lock the lead first, in the same order as the other lead writes, to avoid deadlocks.
       if (data.leadId) {
-        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${data.leadId} AND "tenantId" = ${req.tenantId!} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "Lead" WHERE "id" = ${data.leadId} AND "tenantId" = ${req.tenantId!} FOR NO KEY UPDATE`;
       }
       const callId = randomUUID();
       // Salesforce CallDetailTriggerHandler.handleBeforeInsert: owner / Owner's TL / Owner's Manager
